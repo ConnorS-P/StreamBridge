@@ -62,3 +62,21 @@ target_link_libraries(StreamBridge.Player PRIVATE
 if(MSVC)
     target_compile_options(StreamBridge.Player PRIVATE /W4 /WX /EHsc /utf-8)
 endif()
+
+option(STREAMBRIDGE_BUILD_PLAYGROUND "Build the isolated native playground helper" OFF)
+if(STREAMBRIDGE_BUILD_PLAYGROUND)
+    add_executable(StreamBridge.Playground
+        ../playground/native/main.cpp
+        src/audio_wasapi.cpp
+        src/media_foundation_probe.cpp
+        src/ipc_server.cpp
+        src/backends/player_backends.cpp
+    )
+    get_target_property(PLAYGROUND_INCLUDES StreamBridge.Player INCLUDE_DIRECTORIES)
+    get_target_property(PLAYGROUND_LIBRARIES StreamBridge.Player LINK_LIBRARIES)
+    target_include_directories(StreamBridge.Playground PRIVATE ${PLAYGROUND_INCLUDES})
+    target_link_libraries(StreamBridge.Playground PRIVATE ${PLAYGROUND_LIBRARIES})
+    if(MSVC)
+        target_compile_options(StreamBridge.Playground PRIVATE /W4 /WX /EHsc /utf-8)
+    endif()
+endif()

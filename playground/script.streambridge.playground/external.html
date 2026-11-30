@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>StreamBridge Playground</title>
+<style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#111;color:white;font:24px sans-serif}video{width:100%;height:100%;object-fit:contain}#status{position:absolute;top:2%;left:2%;background:#222d;padding:.5em}</style></head>
+<body><video autoplay muted loop playsinline></video><div id="status"></div>
+<script>
+const p=new URLSearchParams(location.search),token=p.get('token'),hdr=p.get('mode')==='hdr',v=document.querySelector('video'),status=document.querySelector('#status');
+v.src=hdr?'hdr10.mp4':'probe.mp4';
+status.style.display=hdr?'none':'block';
+function report(){
+ const q=v.getVideoPlaybackQuality?.(),state=v.error?'ERROR '+v.error.code:v.readyState>=2&&!v.paused?'PLAYING':'WAITING';
+ document.title=token+' | '+state+' | '+v.videoWidth+'x'+v.videoHeight+' | t='+v.currentTime.toFixed(2)+' | frames='+(q?.totalVideoFrames??0)+' | dropped='+(q?.droppedVideoFrames??0)+' | displayHigh='+matchMedia('(dynamic-range: high)').matches+' | videoHigh='+matchMedia('(video-dynamic-range: high)').matches;
+ if(!hdr)status.textContent='EXTERNAL SDR / '+v.currentTime.toFixed(1)+'s';
+ if(v.error){status.style.display='block';status.textContent='Decode error: '+v.error.code;}
+}
+setInterval(report,500);v.addEventListener('error',report);v.play().catch(e=>{status.style.display='block';status.textContent=e.message;report()});
+</script></body></html>

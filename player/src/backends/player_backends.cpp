@@ -1604,7 +1604,8 @@ std::wstring LocalFilePathToFileUri(const std::string& raw_path) {
 
 }  // namespace
 
-bool RunRenderProbeWindow(const std::string& url, std::string* out_error) {
+bool RunRenderProbeWindow(const std::string& url, std::string* out_error,
+                          std::uintptr_t kodi_handle) {
     // Separate diagnostic entry point. Never relax the production Netflix allowlist.
     const std::string prefix = "http://127.0.0.1:";
     const auto slash = url.find('/', prefix.size());
@@ -1626,7 +1627,7 @@ bool RunRenderProbeWindow(const std::string& url, std::string* out_error) {
     WebViewHostContext ctx;
     ctx.is_render_probe = true;
     ctx.initial_url = Utf8ToWide(url);
-    ctx.kodi_hwnd = FindKodiWindowHandle();
+    ctx.kodi_hwnd = kodi_handle ? reinterpret_cast<HWND>(kodi_handle) : FindKodiWindowHandle();
     RECT bounds{};
     if (!ctx.kodi_hwnd || !GetWindowRect(ctx.kodi_hwnd, &bounds)) {
         if (out_error) *out_error = "Kodi window not found";

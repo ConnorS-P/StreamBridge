@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <functional>
 #include <string>
 
@@ -21,7 +22,8 @@ bool ExportNetflixMyListToJson(
     const std::string& output_json_path,
     std::string* out_error);
 
-bool RunRenderProbeWindow(const std::string& url, std::string* out_error);
+bool RunRenderProbeWindow(const std::string& url, std::string* out_error,
+                          std::uintptr_t kodi_handle = 0);
 
 bool RunCadmiumFixtureTestWindow(
     const std::string& html_file_path,

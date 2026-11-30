@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<addon id="script.streambridge.playground" name="StreamBridge Playground" version="0.1.0" provider-name="StreamBridge">
+  <requires><import addon="xbmc.python" version="3.0.0"/></requires>
+  <extension point="xbmc.python.script" library="default.py"><provides>executable</provides></extension>
+  <extension point="xbmc.addon.metadata">
+    <summary lang="en_GB">Isolated Windows rendering experiments</summary>
+    <description lang="en_GB">Native WebView2, SDR/HDR test video and Kodi transparency experiments. No production StreamBridge dependencies.</description>
+    <platform>windows</platform><license>GPL-2.0-or-later</license>
+  </extension>
+</addon>
