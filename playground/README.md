@@ -24,3 +24,7 @@ not an independent verification of actual DXGI presentation state.
 HDR: enable Windows HDR and inspect display indications and WebView2 decode status.
 The HDR10 source has PQ bars at 0, 10, 100, 203, 400, 600, 1000 nits.
 A successful decode or HDR-enabled desktop alone does not prove native HDR output.
+
+## In-process Direct3D probe
+
+Requires the Kodi in-process probe patch. Launch without KODI_EXTERNAL_VIDEO_ALPHA for all three display modes. The SDR and HDR menu choices draw directly into Kodi's back buffer, not WebView2. The HDR probe requires Windows HDR and a 10-bit PQ swap chain; disable automatic HDR switching for the SDR proxy clip. Logs include actual DXGI fullscreen state, pixel format and HDR/PQ status. No protected video is exercised.

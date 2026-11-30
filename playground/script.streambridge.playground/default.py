@@ -197,7 +197,7 @@ def main():
         return
     mode = dialog.select("StreamBridge Playground", ["Original Kodi-only override",
                          "Native WebView2 — SDR", "Native WebView2 — 4K HDR10",
-                         "Display / decoder diagnostics"])
+                         "Display / decoder diagnostics", "In-process D3D — SDR", "In-process D3D — HDR PQ"])
     if mode < 0:
         return
     if mode == 3:
@@ -214,7 +214,7 @@ def main():
     if requested == 1 and (alpha or fake is True):
         dialog.ok("Exclusive control", "Launch without the alpha variable and disable Use fullscreen window.")
         return
-    if mode == 2 and not dialog.yesno("HDR10", "Enable Windows HDR on the test display. Check the TV's HDR indicator. Continue?"):
+    if mode in (2, 5) and not dialog.yesno("HDR10", "Enable Windows HDR on the test display. Check the TV's HDR indicator. Continue?"):
         return
     win = Windows()
     external = None
@@ -226,11 +226,13 @@ def main():
         kodi = win.kodi()
         log("start", requested=["borderless", "exclusive-control", "windowed"][requested],
             alpha_startup=alpha, fakefullscreen=fake, screenmode=setting("videoscreen.screenmode"),
-            source=["original", "sdr", "hdr"][mode], display=diagnostics(),
+            source=["original", "sdr", "hdr", "diagnostics", "in-process-sdr", "in-process-hdr"][mode], display=diagnostics(),
             actual_mode="not independently verified", kodi_rect=win.rect(kodi))
         window.clearProperty(OVERRIDE)
         window.clearProperty(ALPHA)
-        if mode:
+        window.clearProperty("externalvideo.probe")
+        window.clearProperty("externalvideo.probestatus")
+        if mode in (1, 2):
             external = External(win, kodi, ["original", "sdr", "hdr"][mode])
             external.start()
             external.wait_ready(monitor)
@@ -250,6 +252,13 @@ def main():
         phases = [(False, "255", "1 / Stock video"), (True, "0", "2 / Alpha 0"),
                   (True, "128", "3 / Alpha 128"), (True, "255", "4 / Alpha 255"),
                   (False, "255", "5 / Restored video")]
+        if mode in (4, 5):
+            phases = [(False, "255", "1 / Stock video"),
+                      (True, "0", "2 / In-process pattern"),
+                      (True, "128", "3 / In-process pattern + OSD"),
+                      (True, "255", "4 / In-process pattern"),
+                      (False, "255", "5 / Restored video")]
+            window.setProperty("externalvideo.probe", "hdr" if mode == 5 else "sdr")
         for enabled, value, label in phases:
             if external:
                 external.behind()
@@ -260,6 +269,7 @@ def main():
             for point in ("start", "end"):
                 log("phase", label=label, point=point, kodi_time=player.getTime(),
                     kodi_foreground=win.foreground() == kodi,
+                    probe_status=window.getProperty("externalvideo.probestatus"),
                     external=external.snapshot() if external else None)
                 if point == "start":
                     while time.monotonic() - t < 12:
@@ -277,6 +287,8 @@ def main():
     finally:
         window.clearProperty(OVERRIDE)
         window.clearProperty(ALPHA)
+        window.clearProperty("externalvideo.probe")
+        window.clearProperty("externalvideo.probestatus")
         if started and player.isPlayingVideo():
             try:
                 if os.path.normcase(player.getPlayingFile()) == os.path.normcase(clip):
