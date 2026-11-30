@@ -374,6 +374,7 @@ struct WebViewHostContext {
     ComPtr<ICoreWebView2> webview;
     std::wstring initial_url;
     bool is_login_session = false;
+    bool is_render_probe = false;
     bool kodi_layered_applied = false;
     bool entered_watch_page = false;
     std::function<void(const std::string& state, double pos, double dur)> on_state_change;
@@ -990,7 +991,7 @@ LRESULT CALLBACK HostWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
             KillTimer(hwnd, 1);
             KillTimer(hwnd, 2);
             CleanupOsdOverlayResources(ctx);
-            if (ctx && !ctx->is_login_session) {
+            if (ctx && !ctx->is_login_session && !ctx->is_render_probe) {
                 WriteLiveTelemetryJson("{\"state\":\"stopped\",\"position_seconds\":0.0,\"duration_seconds\":0.0}");
             }
             if (ctx && ctx->kodi_layered_applied && ctx->kodi_hwnd) {
@@ -1602,6 +1603,151 @@ std::wstring LocalFilePathToFileUri(const std::string& raw_path) {
 }
 
 }  // namespace
+
+bool RunRenderProbeWindow(const std::string& url, std::string* out_error) {
+    // Separate diagnostic entry point. Never relax the production Netflix allowlist.
+    const std::string prefix = "http://127.0.0.1:";
+    const auto slash = url.find('/', prefix.size());
+    if (!url.starts_with(prefix) || slash == std::string::npos ||
+        slash <= prefix.size() || slash - prefix.size() > 5) {
+        if (out_error) *out_error = "Expected loopback test URL";
+        return false;
+    }
+    const auto port = url.substr(prefix.size(), slash - prefix.size());
+    const auto page = url.substr(slash);
+    if (port.find_first_not_of("0123456789") != std::string::npos ||
+        !(page.starts_with("/external.html?mode=sdr&token=SBProbe-") ||
+          page.starts_with("/external.html?mode=hdr&token=SBProbe-")) ||
+        page.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/.?=&-") != std::string::npos) {
+        if (out_error) *out_error = "Invalid render probe URL";
+        return false;
+    }
+
+    WebViewHostContext ctx;
+    ctx.is_render_probe = true;
+    ctx.initial_url = Utf8ToWide(url);
+    ctx.kodi_hwnd = FindKodiWindowHandle();
+    RECT bounds{};
+    if (!ctx.kodi_hwnd || !GetWindowRect(ctx.kodi_hwnd, &bounds)) {
+        if (out_error) *out_error = "Kodi window not found";
+        return false;
+    }
+
+    HRESULT hr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    if (FAILED(hr)) {
+        if (out_error) *out_error = "COM initialization failed";
+        return false;
+    }
+
+    wchar_t local[MAX_PATH]{};
+    if (FAILED(SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0, local))) {
+        CoUninitialize();
+        if (out_error) *out_error = "Cannot locate probe profile directory";
+        return false;
+    }
+    const std::wstring profile = std::wstring(local) + L"\\StreamBridgeRenderProbe";
+    const HINSTANCE instance = GetModuleHandleW(nullptr);
+    const wchar_t* window_class = L"StreamBridgeWebViewHostClass";
+    WNDCLASSEXW wc{};
+    wc.cbSize = sizeof(wc);
+    wc.style = CS_HREDRAW | CS_VREDRAW;
+    wc.lpfnWndProc = HostWndProc;
+    wc.hInstance = instance;
+    wc.hbrBackground = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
+    wc.lpszClassName = window_class;
+    RegisterClassExW(&wc);
+
+    ctx.main_hwnd = CreateWindowExW(
+        WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT,
+        window_class, L"StreamBridge Render Probe",
+        WS_POPUP | WS_CLIPCHILDREN,
+        bounds.left, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top,
+        nullptr, nullptr, instance, &ctx);
+    if (!ctx.main_hwnd) {
+        CoUninitialize();
+        if (out_error) *out_error = "CreateWindowExW failed";
+        return false;
+    }
+
+    // Native GUI alpha is under test: no layered window, WGC, or synthetic OSD.
+    SetWindowPos(ctx.main_hwnd, ctx.kodi_hwnd, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    SetTimer(ctx.main_hwnd, 9004, 180000, [](HWND h, UINT, UINT_PTR, DWORD) {
+        PostMessageW(h, WM_CLOSE, 0, 0);
+    });
+
+    bool failed = false;
+    auto fail = [&](HRESULT code, const char* stage) {
+        failed = true;
+        if (out_error) *out_error = std::string(stage) + ": HRESULT " + std::to_string(code);
+        PostMessageW(ctx.main_hwnd, WM_CLOSE, 0, 0);
+        return FAILED(code) ? code : E_FAIL;
+    };
+    auto options = Microsoft::WRL::Make<CoreWebView2EnvironmentOptions>();
+    if (options) {
+        options->put_AdditionalBrowserArguments(
+            L"--autoplay-policy=no-user-gesture-required --disable-backgrounding-occluded-windows");
+    }
+
+    hr = CreateCoreWebView2EnvironmentWithOptions(
+        nullptr, profile.c_str(), options.Get(),
+        Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
+            [&](HRESULT result, ICoreWebView2Environment* env) -> HRESULT {
+                if (FAILED(result) || !env) return fail(result, "WebView2 environment");
+                HRESULT create = env->CreateCoreWebView2Controller(
+                    ctx.main_hwnd,
+                    Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
+                        [&](HRESULT result2, ICoreWebView2Controller* controller) -> HRESULT {
+                            if (FAILED(result2) || !controller) return fail(result2, "WebView2 controller");
+                            ctx.controller = controller;
+                            HRESULT get = controller->get_CoreWebView2(&ctx.webview);
+                            if (FAILED(get) || !ctx.webview) return fail(get, "Get WebView2");
+                            ResizeWebViewBounds(&ctx);
+                            controller->put_IsVisible(TRUE);
+
+                            EventRegistrationToken token{};
+                            ctx.webview->add_DocumentTitleChanged(
+                                Callback<ICoreWebView2DocumentTitleChangedEventHandler>(
+                                    [&](ICoreWebView2* sender, IUnknown*) -> HRESULT {
+                                        LPWSTR title = nullptr;
+                                        if (SUCCEEDED(sender->get_DocumentTitle(&title)) && title) {
+                                            SetWindowTextW(ctx.main_hwnd, title);
+                                            CoTaskMemFree(title);
+                                        }
+                                        return S_OK;
+                                    }).Get(), &token);
+                            ctx.webview->add_NavigationStarting(
+                                Callback<ICoreWebView2NavigationStartingEventHandler>(
+                                    [&](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT {
+                                        LPWSTR uri = nullptr;
+                                        if (SUCCEEDED(args->get_Uri(&uri)) && uri) {
+                                            if (ctx.initial_url != uri) args->put_Cancel(TRUE);
+                                            CoTaskMemFree(uri);
+                                        }
+                                        return S_OK;
+                                    }).Get(), &token);
+                            ctx.webview->add_NewWindowRequested(
+                                Callback<ICoreWebView2NewWindowRequestedEventHandler>(
+                                    [](ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs* args) -> HRESULT {
+                                        args->put_Handled(TRUE);
+                                        return S_OK;
+                                    }).Get(), &token);
+                            const HRESULT nav = ctx.webview->Navigate(ctx.initial_url.c_str());
+                            return FAILED(nav) ? fail(nav, "Navigate") : S_OK;
+                        }).Get());
+                return FAILED(create) ? fail(create, "Create controller") : S_OK;
+            }).Get());
+    if (FAILED(hr)) {
+        fail(hr, "Create environment");
+    }
+    MSG msg{};
+    while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+    CoUninitialize();
+    return !failed;
+}
 
 bool RunCadmiumFixtureTestWindow(
     const std::string& html_file_path,

@@ -21,6 +21,8 @@ bool ExportNetflixMyListToJson(
     const std::string& output_json_path,
     std::string* out_error);
 
+bool RunRenderProbeWindow(const std::string& url, std::string* out_error);
+
 bool RunCadmiumFixtureTestWindow(
     const std::string& html_file_path,
     std::string* out_error);

@@ -80,6 +80,7 @@ int main(int argc, char* argv[]) {
     std::string watch_url;
     std::string export_mylist_path;
     std::string test_fixture_path;
+    std::string render_probe_url;
     std::string probe_cadmium_url;
     std::string probe_cadmium_out;
     std::string test_wgc_diff_out;
@@ -106,6 +107,8 @@ int main(int argc, char* argv[]) {
             watch_url = argv[++i];
         } else if (arg == "--export-mylist" && i + 1 < argc) {
             export_mylist_path = argv[++i];
+        } else if (arg == "--render-probe" && i + 1 < argc) {
+            render_probe_url = argv[++i];
         } else if (arg == "--test-fixture" && i + 1 < argc) {
             test_fixture_path = argv[++i];
         } else if (arg == "--probe-cadmium" && i + 2 < argc) {
@@ -122,6 +125,15 @@ int main(int argc, char* argv[]) {
 
     if (diagnose_only) {
         PrintDiagnosticsJson();
+        return 0;
+    }
+
+    if (!render_probe_url.empty()) {
+        std::string err;
+        if (!streambridge::RunRenderProbeWindow(render_probe_url, &err)) {
+            std::cerr << "Render probe: " << err << "\n";
+            return 1;
+        }
         return 0;
     }
 
